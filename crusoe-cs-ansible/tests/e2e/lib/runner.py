@@ -59,6 +59,7 @@ def run(
     check: bool = True,
     timeout: float | None = None,
     cwd: str | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run argv, retrying transient failures (API blips).
 
@@ -66,6 +67,9 @@ def run(
     check=False returns the CompletedProcess whatever the rc — and
     does NOT retry: the caller EXPECTS a failure (found by review:
     expected failures ran 3x with 4s of sleep).
+
+    stdin: text piped to the command (the CLI's interactive confirm
+    prompts — clusters delete has no -y flag and reads stdin).
     """
     if not check:
         retries = 1
@@ -78,6 +82,7 @@ def run(
                 text=True,
                 timeout=timeout,
                 cwd=cwd,
+                input=stdin,
             )
         except subprocess.TimeoutExpired:
             last = None

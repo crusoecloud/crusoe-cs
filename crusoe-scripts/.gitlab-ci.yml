@@ -1,0 +1,90 @@
+# ============================================================
+# crusoe-scripts — CI/CD Pipeline
+# ============================================================
+# The shell scripts and their offline e2e. The offline tier is
+# hermetic (stubbed helm/kubectl, no cluster, no network), so it runs
+# on every MR touching crusoe-scripts/. The real-cmk adapter
+# (cmk-fleet) is LAPTOP ONLY: it creates a billed cluster and is
+# deliberately not referenced by any job here.
+#
+# NOTE: stages are declared in the monorepo root .gitlab-ci.yml
+# (GitLab's include merge makes the last `stages:` win, so this file
+# must not declare its own).
+# ============================================================
+
+.rules-crusoe-scripts:
+  # DISTINCT name (found by review, 2026-11-24: crusoe-cs-ansible's
+  # .gitlab-ci.yml also defines .rules-mr-and-main with NO changes
+  # filter; GitLab merges same-named keys across includes and the LAST
+  # include wins, so this file's copy silently re-pointed the ansible
+  # unit_tests job at crusoe-scripts-only changes — an ansible-only MR
+  # then skipped pytest/ruff/mypy with no warning)
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - crusoe-scripts/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - crusoe-scripts/**/*
+
+# ------------------------------------------------------------------
+# shellcheck
+# ------------------------------------------------------------------
+# Lints the fix script. The three SC2086 (info) findings are the
+# intentional `set -- $var` word-splits that resolve a Deployment's
+# container names; they are disabled inline here, everything else
+# must stay clean.
+shellcheck:
+  stage: validate
+  image: koalaman/shellcheck-alpine:v0.10.0
+  extends: .rules-crusoe-scripts
+  script:
+    # SC2086 (info): the deliberate `set -- $containers` splits — the
+    # container list is a space-separated string by construction.
+    - >
+      shellcheck --severity=warning
+      --exclude=SC2086
+      crusoe-scripts/emudhra/cmk-emudhra-ca-fix.sh
+
+# ------------------------------------------------------------------
+# offline e2e
+# ------------------------------------------------------------------
+# The hermetic tier: stubbed helm/kubectl, asserts on the script's
+# output and exit codes. Pins the review-established behaviors
+# (refusals, fail-closed paths, OnDelete handling, the manual-action
+# block, the from → to message formats) so a refactor cannot silently
+# drop one. Also lints the harness itself with ruff.
+crusoe-scripts-e2e-offline:
+  stage: validate
+  image: python:3.14-slim
+  # its OWN rules, not .rules-mr-and-main: the offline tier imports
+  # e2e.lib from crusoe-cs-ansible/tests/e2e/lib (scenarios_emudhra →
+  # e2e.lib.scenarios, and lib/__init__.py pulls in cmk and cmk_matrix),
+  # so a change to that lib can break this job without this job running
+  # (found by review, 2026-11-24). shellcheck does not import it, so it
+  # keeps the narrower shared rule.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - crusoe-scripts/**/*
+        - crusoe-cs-ansible/tests/e2e/lib/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - crusoe-scripts/**/*
+        - crusoe-cs-ansible/tests/e2e/lib/**/*
+  script:
+    # pinned: the latest ruff reshuffles import order between minor
+    # versions (found live: 0.17.5 vs 0.17.6 disagreed on cmk_matrix's
+    # imports), so an unpinned install makes CI flaky against local runs
+    - pip install --quiet ruff==0.17.6
+    # verifiers/python-verifier/verify_trust.py runs INSIDE the target images (a guest
+    # script, not harness code) — lint the harness files only
+    - ruff check crusoe-scripts/tests/e2e/emudhra/run.py
+      crusoe-scripts/tests/e2e/emudhra/scenarios_emudhra.py
+      crusoe-scripts/tests/e2e/emudhra/cmk_fleet.py
+      crusoe-scripts/tests/e2e/emudhra/cmk_matrix.py
+    - ruff format --check crusoe-scripts/tests/e2e/emudhra/run.py
+      crusoe-scripts/tests/e2e/emudhra/scenarios_emudhra.py
+      crusoe-scripts/tests/e2e/emudhra/cmk_fleet.py
+      crusoe-scripts/tests/e2e/emudhra/cmk_matrix.py
+    - python3 crusoe-scripts/tests/e2e/emudhra/run.py offline-all

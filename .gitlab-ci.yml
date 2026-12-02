@@ -19,6 +19,7 @@ stages:
 include:
   - local: crusoe-cs-ansible/.gitlab-ci.yml
   - local: crusoe-cs-ansible/ci/images.gitlab-ci.yml
+  - local: crusoe-scripts/.gitlab-ci.yml
 
 # Container scanning (Jobs/Container-Scanning template) returns with
 # the test stage once the GHCR_USERNAME/GHCR_TOKEN protected variables

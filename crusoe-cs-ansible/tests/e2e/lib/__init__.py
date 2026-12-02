@@ -17,6 +17,15 @@ API-blip retries, exec settle, init-container-aware node picking,
 anchored prom parsing, the nc-listener loop.
 """
 
-from . import cluster, logging_setup, parsers, runner, syn, waits
+from . import cluster, cmk, cmk_matrix, logging_setup, parsers, runner, syn, waits
 
-__all__ = ["cluster", "logging_setup", "parsers", "runner", "syn", "waits"]
+__all__ = [
+    "cluster",
+    "cmk",
+    "cmk_matrix",
+    "logging_setup",
+    "parsers",
+    "runner",
+    "syn",
+    "waits",
+]
